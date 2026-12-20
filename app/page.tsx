@@ -1,69 +1,412 @@
-import Image from "next/image";
+"use client";
+
+// LLM Bill Check home page: workload form + live results.
+//
+// The form is multi-line (one line per use case), persists to
+// localStorage so a refresh does not lose work, and every number on the
+// results side comes from the deterministic engine in lib/cost.ts.
+// Plain-English intake, email capture and shareable reports come next;
+// this page is the manual-form fallback they will sit on top of.
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  analyseWorkload,
+  type Quality,
+  type WorkloadLine,
+} from "../lib/cost";
+import { MODELS, PRICES_CHECKED_ON } from "../lib/models";
+import { formatUsd } from "../lib/format";
+
+const STORAGE_KEY = "llm-bill-check-lines-v1";
+
+const DEFAULT_LINES: WorkloadLine[] = [
+  {
+    id: "line-1",
+    label: "Support replies",
+    modelId: "gpt-6-3-astra",
+    requestsPerMonth: 50000,
+    inputTokensPerRequest: 2000,
+    outputTokensPerRequest: 500,
+    repeatedPrefixShare: 0.6,
+    batchEligibleShare: 0.2,
+    quality: "good-enough",
+  },
+];
+
+const PROVIDERS = [...new Set(MODELS.map((m) => m.provider))];
+
+const LEVER_LABELS: Record<string, string> = {
+  downgrade: "Model downgrade",
+  caching: "Prompt caching",
+  batch: "Batch pricing",
+  routing: "Routing easy requests",
+  meterline: "Meterline committed capacity (20%)",
+};
+
+function newLine(): WorkloadLine {
+  return {
+    id: `line-${Date.now()}`,
+    label: "New use case",
+    modelId: "claude-sonnet-5-5",
+    requestsPerMonth: 10000,
+    inputTokensPerRequest: 1000,
+    outputTokensPerRequest: 300,
+    repeatedPrefixShare: 0.5,
+    batchEligibleShare: 0,
+    quality: "good-enough",
+  };
+}
+
+function NumberField(props: {
+  id: string;
+  label: string;
+  value: number;
+  min?: number;
+  max?: number;
+  help?: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div>
+      <label htmlFor={props.id} className="block text-sm font-medium">
+        {props.label}
+      </label>
+      <input
+        id={props.id}
+        type="number"
+        inputMode="numeric"
+        min={props.min ?? 0}
+        max={props.max}
+        value={props.value}
+        onChange={(event) => props.onChange(Number(event.target.value) || 0)}
+        className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+      />
+      {props.help ? (
+        <p className="mt-1 text-xs text-neutral-500">{props.help}</p>
+      ) : null}
+    </div>
+  );
+}
 
 export default function Home() {
+  const [lines, setLines] = useState<WorkloadLine[]>(DEFAULT_LINES);
+  const [loaded, setLoaded] = useState(false);
+
+  // Load saved form once, then save on every change.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as WorkloadLine[];
+        const valid = parsed.filter((line) =>
+          MODELS.some((model) => model.id === line.modelId),
+        );
+        // One-time load from localStorage, an external system: this
+        // setState in an effect is intentional and runs only on mount.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        if (valid.length > 0) setLines(valid);
+      }
+    } catch {
+      // Corrupt saved data: keep the default example line.
+    }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (loaded) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lines));
+    }
+  }, [lines, loaded]);
+
+  const result = useMemo(() => analyseWorkload(lines), [lines]);
+
+  const leverTotals = useMemo(() => {
+    const totals: Record<string, number> = {
+      downgrade: 0,
+      caching: 0,
+      batch: 0,
+      routing: 0,
+      meterline: 0,
+    };
+    for (const lineResult of result.results) {
+      for (const key of Object.keys(totals)) {
+        totals[key] += lineResult.levers[key as keyof typeof lineResult.levers];
+      }
+    }
+    return totals;
+  }, [result]);
+
+  const maxLever = Math.max(1, ...Object.values(leverTotals).map(Math.abs));
+
+  function updateLine(id: string, changes: Partial<WorkloadLine>) {
+    setLines((current) =>
+      current.map((line) => (line.id === id ? { ...line, ...changes } : line)),
+    );
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="mx-auto w-full max-w-5xl px-4 py-10">
+      <header className="max-w-2xl">
+        <h1 className="text-4xl font-bold tracking-tight">LLM Bill Check</h1>
+        <p className="mt-3 text-lg text-neutral-600 dark:text-neutral-400">
+          See what your LLM API bill could be with a cheaper model, prompt
+          caching, batch pricing and routing — with every number shown.
+          No login. Results first, email only if you want the report.
+        </p>
+      </header>
+
+      <section aria-label="Your workload" className="mt-10 space-y-6">
+        {lines.map((line, index) => (
+          <fieldset
+            key={line.id}
+            className="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800"
+          >
+            <legend className="px-2 font-semibold">
+              Use case {index + 1}
+            </legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor={`${line.id}-label`}
+                  className="block text-sm font-medium"
+                >
+                  What is it for?
+                </label>
+                <input
+                  id={`${line.id}-label`}
+                  type="text"
+                  value={line.label}
+                  maxLength={80}
+                  onChange={(event) =>
+                    updateLine(line.id, { label: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor={`${line.id}-model`}
+                  className="block text-sm font-medium"
+                >
+                  Model you use now
+                </label>
+                <select
+                  id={`${line.id}-model`}
+                  value={line.modelId}
+                  onChange={(event) =>
+                    updateLine(line.id, { modelId: event.target.value })
+                  }
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  {PROVIDERS.map((provider) => (
+                    <optgroup key={provider} label={provider}>
+                      {MODELS.filter((m) => m.provider === provider).map(
+                        (model) => (
+                          <option key={model.id} value={model.id}>
+                            {model.name} ({model.tier})
+                          </option>
+                        ),
+                      )}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <NumberField
+                id={`${line.id}-requests`}
+                label="Requests per month"
+                value={line.requestsPerMonth}
+                onChange={(value) =>
+                  updateLine(line.id, { requestsPerMonth: value })
+                }
+              />
+              <div>
+                <label
+                  htmlFor={`${line.id}-quality`}
+                  className="block text-sm font-medium"
+                >
+                  Quality you need
+                </label>
+                <select
+                  id={`${line.id}-quality`}
+                  value={line.quality}
+                  onChange={(event) =>
+                    updateLine(line.id, {
+                      quality: event.target.value as Quality,
+                    })
+                  }
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  <option value="frontier">Frontier — best model only</option>
+                  <option value="good-enough">
+                    Good enough — mid tier or better
+                  </option>
+                  <option value="cheapest">Cheapest that works</option>
+                </select>
+              </div>
+              <NumberField
+                id={`${line.id}-input`}
+                label="Input tokens per request"
+                value={line.inputTokensPerRequest}
+                onChange={(value) =>
+                  updateLine(line.id, { inputTokensPerRequest: value })
+                }
+              />
+              <NumberField
+                id={`${line.id}-output`}
+                label="Output tokens per request"
+                value={line.outputTokensPerRequest}
+                onChange={(value) =>
+                  updateLine(line.id, { outputTokensPerRequest: value })
+                }
+              />
+              <NumberField
+                id={`${line.id}-repeated`}
+                label="Repeated prompt share (%)"
+                value={Math.round(line.repeatedPrefixShare * 100)}
+                max={100}
+                help="How much of each prompt is the same system prompt or context every time? That part can be cached."
+                onChange={(value) =>
+                  updateLine(line.id, {
+                    repeatedPrefixShare: Math.min(100, Math.max(0, value)) / 100,
+                  })
+                }
+              />
+              <NumberField
+                id={`${line.id}-batch`}
+                label="Can wait 24 hours (%)"
+                value={Math.round(line.batchEligibleShare * 100)}
+                max={100}
+                help="Share of requests that do not need an instant answer. Those can use batch pricing."
+                onChange={(value) =>
+                  updateLine(line.id, {
+                    batchEligibleShare: Math.min(100, Math.max(0, value)) / 100,
+                  })
+                }
+              />
+            </div>
+            {lines.length > 1 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setLines((current) =>
+                    current.filter((item) => item.id !== line.id),
+                  )
+                }
+                className="mt-4 text-sm font-medium text-red-600 underline"
+              >
+                Remove this use case
+              </button>
+            ) : null}
+          </fieldset>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => setLines((current) => [...current, newLine()])}
+          className="rounded-md border border-neutral-300 px-4 py-2 font-medium dark:border-neutral-700"
+        >
+          + Add another use case
+        </button>
+        <p className="text-xs text-neutral-500">
+          Your entries are saved in this browser only, so a refresh will not
+          lose them.
+        </p>
+      </section>
+
+      <section
+        aria-label="Your savings"
+        className="mt-12 rounded-xl bg-neutral-100 p-6 dark:bg-neutral-900"
+      >
+        <h2 className="text-2xl font-bold">
+          You could save {formatUsd(Math.max(0, result.savings))}/month
+          {result.currentCost > 0
+            ? ` (${result.savingsPercent.toFixed(1)}%)`
+            : ""}
+        </h2>
+        <p className="mt-2 text-neutral-600 dark:text-neutral-400">
+          Current estimate {formatUsd(result.currentCost)}/month → optimised{" "}
+          {formatUsd(result.optimisedCost)}/month. That is{" "}
+          {formatUsd(Math.max(0, result.savings) * 12)} saved over a year.
+        </p>
+
+        {result.alreadyEfficient ? (
+          <p className="mt-4 font-medium">
+            Honestly, your setup already looks efficient — under $50/month of
+            savings here. The best next step is a price-drop alert, not a
+            migration.
           </p>
+        ) : null}
+        {result.meterlineProminent ? (
+          <p className="mt-4 font-medium">
+            Savings this large usually mean committed capacity is worth a
+            conversation: Meterline sells the same models at a flat 20% below
+            list, already included above.
+          </p>
+        ) : null}
+
+        <h3 className="mt-8 font-semibold">Where the saving comes from</h3>
+        <div className="mt-3 space-y-3">
+          {Object.entries(leverTotals).map(([key, value]) => (
+            <div key={key}>
+              <div className="flex justify-between text-sm">
+                <span>{LEVER_LABELS[key]}</span>
+                <span>{formatUsd(value)}/month</span>
+              </div>
+              <div
+                className="mt-1 h-3 rounded bg-neutral-200 dark:bg-neutral-800"
+                role="img"
+                aria-label={`${LEVER_LABELS[key]} saves ${formatUsd(value)} per month`}
+              >
+                <div
+                  className="h-3 rounded bg-emerald-600"
+                  style={{
+                    width: `${Math.max(0, (value / maxLever) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <h3 className="mt-8 font-semibold">Per use case</h3>
+        <div className="mt-3 space-y-4">
+          {result.results.map((lineResult) => (
+            <article
+              key={lineResult.line.id}
+              className="rounded-lg bg-white p-4 dark:bg-neutral-950"
+            >
+              <h4 className="font-medium">{lineResult.line.label}</h4>
+              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                {lineResult.currentModel.name} →{" "}
+                {lineResult.recommendedModel.name}
+                {lineResult.routingModel
+                  ? `, easy requests routed to ${lineResult.routingModel.name}`
+                  : ""}
+                . {formatUsd(lineResult.currentCost)} →{" "}
+                {formatUsd(lineResult.optimisedCost)}/month.
+              </p>
+              <p className="mt-2 text-sm">
+                Cheapest alternatives:{" "}
+                {lineResult.topModels
+                  .map(
+                    (entry) =>
+                      `${entry.model.name} (${entry.model.tier} tier) ${formatUsd(entry.cost)}/month`,
+                  )
+                  .join(" · ")}
+              </p>
+            </article>
+          ))}
         </div>
-      </main>
-    </div>
+
+        <p className="mt-8 text-xs text-neutral-500">
+          Assumptions, labelled honestly: prices are USD list prices checked{" "}
+          {PRICES_CHECKED_ON}, short-context rates. Current cost assumes no
+          caching, batch or routing yet. Routing assumes 70% of requests are
+          easy enough for a small model (never for frontier lines).
+          Cache-write cost is ignored in this version, so caching savings are
+          slightly overstated.
+        </p>
+      </section>
+    </main>
   );
 }
