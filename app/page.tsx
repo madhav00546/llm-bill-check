@@ -5,15 +5,19 @@
 // The form is multi-line (one line per use case), persists to
 // localStorage so a refresh does not lose work, and every number on the
 // results side comes from the deterministic engine in lib/cost.ts.
-// Plain-English intake, email capture and shareable reports come next;
-// this page is the manual-form fallback they will sit on top of.
+// The plain-English intake above the form asks the server route
+// (app/api/intake) to extract fields with an LLM; the user reviews and
+// edits every inferred field here before trusting the results. If the
+// AI is off or fails, this manual form still works on its own.
 
 import { useEffect, useMemo, useState } from "react";
 import {
   analyseWorkload,
   type Quality,
+  type TaskType,
   type WorkloadLine,
 } from "../lib/cost";
+import { MAX_INTAKE_CHARS, TASK_TYPE_OPTIONS } from "../lib/intake";
 import { MODELS, PRICES_CHECKED_ON } from "../lib/models";
 import { formatUsd } from "../lib/format";
 
@@ -23,6 +27,7 @@ const DEFAULT_LINES: WorkloadLine[] = [
   {
     id: "line-1",
     label: "Support replies",
+    taskType: "chat",
     modelId: "gpt-6-3-astra",
     requestsPerMonth: 50000,
     inputTokensPerRequest: 2000,
@@ -47,6 +52,7 @@ function newLine(): WorkloadLine {
   return {
     id: `line-${Date.now()}`,
     label: "New use case",
+    taskType: "chat",
     modelId: "claude-sonnet-5-5",
     requestsPerMonth: 10000,
     inputTokensPerRequest: 1000,
@@ -91,6 +97,10 @@ function NumberField(props: {
 export default function Home() {
   const [lines, setLines] = useState<WorkloadLine[]>(DEFAULT_LINES);
   const [loaded, setLoaded] = useState(false);
+  const [description, setDescription] = useState("");
+  const [intakeBusy, setIntakeBusy] = useState(false);
+  const [intakeMessage, setIntakeMessage] = useState<string | null>(null);
+  const [inferred, setInferred] = useState(false);
 
   // Load saved form once, then save on every change.
   useEffect(() => {
@@ -98,9 +108,19 @@ export default function Home() {
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as WorkloadLine[];
-        const valid = parsed.filter((line) =>
-          MODELS.some((model) => model.id === line.modelId),
-        );
+        const valid = parsed
+          .filter((line) =>
+            MODELS.some((model) => model.id === line.modelId),
+          )
+          // Lines saved before the task-type field existed default to chat.
+          .map((line) => ({
+            ...line,
+            taskType: TASK_TYPE_OPTIONS.some(
+              (option) => option.value === line.taskType,
+            )
+              ? line.taskType
+              : ("chat" as TaskType),
+          }));
         // One-time load from localStorage, an external system: this
         // setState in an effect is intentional and runs only on mount.
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -138,6 +158,40 @@ export default function Home() {
 
   const maxLever = Math.max(1, ...Object.values(leverTotals).map(Math.abs));
 
+  async function runIntake() {
+    setIntakeBusy(true);
+    setIntakeMessage(null);
+    try {
+      const response = await fetch("/api/intake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description }),
+      });
+      const data = (await response.json()) as {
+        lines?: WorkloadLine[];
+        error?: string;
+      };
+      if (!response.ok || !data.lines || data.lines.length === 0) {
+        setIntakeMessage(
+          data.error ??
+            "AI intake could not read that — the manual form below still works.",
+        );
+        return;
+      }
+      setLines(data.lines);
+      setInferred(true);
+      setIntakeMessage(
+        "Filled the form from your description. Please review every field below — token counts and shares are estimates — then check the results.",
+      );
+    } catch {
+      setIntakeMessage(
+        "AI intake could not be reached — the manual form below still works.",
+      );
+    } finally {
+      setIntakeBusy(false);
+    }
+  }
+
   function updateLine(id: string, changes: Partial<WorkloadLine>) {
     setLines((current) =>
       current.map((line) => (line.id === id ? { ...line, ...changes } : line)),
@@ -155,7 +209,67 @@ export default function Home() {
         </p>
       </header>
 
+      <section
+        aria-label="Describe your workload"
+        className="mt-10 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800"
+      >
+        <h2 className="font-semibold">Describe it in plain English</h2>
+        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+          Example: &quot;We run support replies on GPT-6.3 Astra, about
+          50,000 a month, each with a long repeated system prompt. Answers
+          are short and quality just needs to be good enough.&quot; AI fills
+          the form; the savings maths is deterministic and shown below.
+        </p>
+        <label htmlFor="intake-description" className="sr-only">
+          Describe your LLM workload
+        </label>
+        <textarea
+          id="intake-description"
+          value={description}
+          maxLength={MAX_INTAKE_CHARS}
+          rows={4}
+          onChange={(event) => setDescription(event.target.value)}
+          placeholder="What do you use LLMs for, which model, and roughly how much each month?"
+          className="mt-3 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+        />
+        <div className="mt-3 flex items-center gap-3">
+          <button
+            type="button"
+            disabled={intakeBusy || description.trim().length < 10}
+            onClick={runIntake}
+            className="rounded-md bg-neutral-900 px-4 py-2 font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+          >
+            {intakeBusy ? "Reading…" : "Fill the form for me"}
+          </button>
+          <span className="text-xs text-neutral-500">
+            {description.length}/{MAX_INTAKE_CHARS} characters
+          </span>
+        </div>
+        {intakeMessage ? (
+          <p role="status" className="mt-3 text-sm font-medium">
+            {intakeMessage}
+          </p>
+        ) : null}
+      </section>
+
       <section aria-label="Your workload" className="mt-10 space-y-6">
+        {inferred ? (
+          <div className="rounded-xl bg-amber-50 p-4 text-sm dark:bg-amber-950">
+            <p>
+              <strong>Review these AI-filled fields.</strong> Model, volume
+              and task type come from your description; token counts and
+              shares are estimates. Edit anything that looks wrong — results
+              update as you type.
+            </p>
+            <button
+              type="button"
+              onClick={() => setInferred(false)}
+              className="mt-2 font-medium underline"
+            >
+              I have checked these
+            </button>
+          </div>
+        ) : null}
         {lines.map((line, index) => (
           <fieldset
             key={line.id}
@@ -182,6 +296,30 @@ export default function Home() {
                   }
                   className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
                 />
+              </div>
+              <div>
+                <label
+                  htmlFor={`${line.id}-task`}
+                  className="block text-sm font-medium"
+                >
+                  Task type
+                </label>
+                <select
+                  id={`${line.id}-task`}
+                  value={line.taskType}
+                  onChange={(event) =>
+                    updateLine(line.id, {
+                      taskType: event.target.value as TaskType,
+                    })
+                  }
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  {TASK_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label

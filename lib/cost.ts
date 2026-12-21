@@ -14,10 +14,12 @@
 import { MODELS, getModel, type ModelPrice } from "./models";
 
 export type Quality = "frontier" | "good-enough" | "cheapest";
+export type TaskType = "chat" | "classification-extraction" | "summarisation" | "code-generation" | "rag-qa" | "agentic";
 
 export type WorkloadLine = {
   id: string;
   label: string;
+  taskType: TaskType;
   modelId: string;
   requestsPerMonth: number;
   inputTokensPerRequest: number;

@@ -12,6 +12,7 @@ function line(overrides: Partial<WorkloadLine> = {}): WorkloadLine {
   return {
     id: "1",
     label: "Support replies",
+    taskType: "chat",
     modelId: "gpt-6-3-astra",
     requestsPerMonth: 1000,
     inputTokensPerRequest: 1000,
