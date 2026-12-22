@@ -10,8 +10,11 @@ number traceable to a published provider price.
 
 ## Screenshots and demo
 
-<!-- TODO before submission: add 3+ screenshots (form, results, public
-     report) and a demo video link here. -->
+![Home and plain-English intake](docs/screenshot-home.png)
+
+![Savings results with lever breakdown](docs/screenshot-results.png)
+
+![Shareable public report](docs/screenshot-report.png)
 
 ## Quick start
 
