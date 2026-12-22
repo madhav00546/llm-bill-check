@@ -18,6 +18,7 @@ import {
   type WorkloadLine,
 } from "../lib/cost";
 import { MAX_INTAKE_CHARS, TASK_TYPE_OPTIONS } from "../lib/intake";
+import { SPEND_BANDS } from "../lib/report";
 import { MODELS, PRICES_CHECKED_ON } from "../lib/models";
 import { formatUsd } from "../lib/format";
 
@@ -101,6 +102,13 @@ export default function Home() {
   const [intakeBusy, setIntakeBusy] = useState(false);
   const [intakeMessage, setIntakeMessage] = useState<string | null>(null);
   const [inferred, setInferred] = useState(false);
+  const [reportEmail, setReportEmail] = useState("");
+  const [reportCompany, setReportCompany] = useState("");
+  const [reportRole, setReportRole] = useState("");
+  const [reportSpendBand, setReportSpendBand] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportMessage, setReportMessage] = useState<string | null>(null);
+  const [reportUrl, setReportUrl] = useState<string | null>(null);
 
   // Load saved form once, then save on every change.
   useEffect(() => {
@@ -189,6 +197,44 @@ export default function Home() {
       );
     } finally {
       setIntakeBusy(false);
+    }
+  }
+
+  async function saveReport() {
+    setReportBusy(true);
+    setReportMessage(null);
+    setReportUrl(null);
+    try {
+      const response = await fetch("/api/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: reportEmail,
+          company: reportCompany,
+          role: reportRole,
+          spendBand: reportSpendBand,
+          lines,
+        }),
+      });
+      const data = (await response.json()) as {
+        reportUrl?: string;
+        emailSent?: boolean;
+        error?: string;
+      };
+      if (!response.ok || !data.reportUrl) {
+        setReportMessage(data.error ?? "Could not save that report — try again.");
+        return;
+      }
+      setReportUrl(data.reportUrl);
+      setReportMessage(
+        data.emailSent
+          ? "Saved — we emailed you the report link. You can also copy it here:"
+          : "Saved — here is your shareable report link (email sending is not switched on yet):",
+      );
+    } catch {
+      setReportMessage("Could not reach the server — your results above still work.");
+    } finally {
+      setReportBusy(false);
     }
   }
 
@@ -544,6 +590,99 @@ export default function Home() {
           Cache-write cost is ignored in this version, so caching savings are
           slightly overstated.
         </p>
+      </section>
+
+      <section
+        aria-label="Email my report"
+        className="mt-10 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800"
+      >
+        <h2 className="font-semibold">
+          {result.alreadyEfficient
+            ? "Get a price-drop alert"
+            : "Email me this report"}
+        </h2>
+        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+          We save this report and send you a shareable link. The public link
+          shows the savings only — never your email or company.
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="report-email" className="block text-sm font-medium">
+              Email
+            </label>
+            <input
+              id="report-email"
+              type="email"
+              autoComplete="email"
+              value={reportEmail}
+              onChange={(event) => setReportEmail(event.target.value)}
+              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-company" className="block text-sm font-medium">
+              Company (optional)
+            </label>
+            <input
+              id="report-company"
+              type="text"
+              autoComplete="organization"
+              value={reportCompany}
+              onChange={(event) => setReportCompany(event.target.value)}
+              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-role" className="block text-sm font-medium">
+              Role (optional)
+            </label>
+            <input
+              id="report-role"
+              type="text"
+              value={reportRole}
+              onChange={(event) => setReportRole(event.target.value)}
+              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+            />
+          </div>
+          <div>
+            <label htmlFor="report-spend" className="block text-sm font-medium">
+              Current LLM spend (optional)
+            </label>
+            <select
+              id="report-spend"
+              value={reportSpendBand}
+              onChange={(event) => setReportSpendBand(event.target.value)}
+              className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              <option value="">Prefer not to say</option>
+              {SPEND_BANDS.map((band) => (
+                <option key={band} value={band}>
+                  {band}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={saveReport}
+          disabled={reportBusy || !reportEmail.trim()}
+          className="mt-4 rounded-md bg-neutral-900 px-4 py-2 font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+        >
+          {reportBusy ? "Saving…" : "Save and email my report"}
+        </button>
+        {reportMessage ? (
+          <p className="mt-3 text-sm" role="status">
+            {reportMessage}
+          </p>
+        ) : null}
+        {reportUrl ? (
+          <p className="mt-1 break-all text-sm">
+            <a href={reportUrl} className="font-medium underline">
+              {reportUrl}
+            </a>
+          </p>
+        ) : null}
       </section>
     </main>
   );
