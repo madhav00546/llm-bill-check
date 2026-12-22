@@ -1,36 +1,108 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LLM Bill Check
 
-## Getting Started
+A free, no-login web app for engineers and founders who overpay for LLM
+APIs. Describe your workload — in a form, or in plain English — and get
+a line-by-line breakdown of what you pay now versus what you'd pay with
+the right model, prompt caching, batch pricing and routing, with every
+number traceable to a published provider price.
 
-First, run the development server:
+**Live:** https://llm-bill-check.vercel.app
+
+## Screenshots and demo
+
+<!-- TODO before submission: add 3+ screenshots (form, results, public
+     report) and a demo video link here. -->
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Checks:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm test           # Vitest unit tests
+npm run lint
+npm run typecheck
+npm run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Environment variables
 
-## Learn More
+Create `.env.local` (never commit it):
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+GEMINI_API_KEY=            # plain-English intake (server-side only)
+SUPABASE_URL=              # report storage
+SUPABASE_SERVICE_ROLE_KEY= # server-side only, never exposed to browser
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The app works without `GEMINI_API_KEY` — the manual form is fully
+functional with AI off. Without the Supabase variables, results still
+calculate; only saving/emailing a report is unavailable.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Deploy
 
-## Deploy on Vercel
+Push to `main`; Vercel deploys automatically. Set the three environment
+variables above in Vercel → Settings → Environments → Production.
+GitHub Actions (`.github/workflows/ci.yml`) runs lint, type-check and
+tests on every push to main.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## How it works
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Workload input:** multiple lines across 6 providers / 16 models
+  (OpenAI, Anthropic, Google Gemini, Mistral, DeepSeek, open-weight
+  GPT-OSS on Groq). Per line: model, requests/month, average input/output
+  tokens, task type, quality requirement, % repeated prefix, % that can
+  wait 24h. The form persists across reloads.
+- **Plain-English intake:** an LLM extracts workload fields as JSON,
+  validated in code against the catalog; inferred values are marked and
+  editable; any failure falls back to the manual form. See PROMPTS.md.
+- **Cost engine:** deterministic code only — the LLM never does maths.
+  Each line is split into buckets (routing, then batch, then caching)
+  so levers cannot double-count; Meterline's flat 20% committed-capacity
+  discount applies once, last, shown as its own line.
+- **Results:** headline current vs optimised spend, annual savings,
+  per-line breakdown with reasons, top-3 model options per line, and a
+  chart of lever contributions. Savings under $50/month are reported
+  honestly as already efficient.
+- **Report:** optional email capture after results, stored in Supabase,
+  with a shareable public URL (email/company stripped) and a dynamic OG
+  image. Honest limitation: transactional email sending is wired in code
+  (Resend, enabled by `RESEND_API_KEY` + `REPORT_FROM_EMAIL`) but not
+  switched on, because every provider in the brief requires a verified
+  domain I own to email real visitors, and I do not own one yet. Until
+  then the report is saved and its link is shown on screen, and the UI
+  says so plainly instead of pretending an email was sent.
+
+## Decisions
+
+1. **16 models, not 100.** A small catalog I can explain and defend,
+   with every price traced to an official pricing page
+   (PRICING_SOURCES.md), beats a large catalog nobody can verify.
+   DeepSeek has two models because that is all it lists on its own API;
+   GPT-OSS on Groq is the open-weight option because it has a public,
+   citable price.
+2. **Bucket splitting instead of stacking percentages.** Discounts
+   applied in sequence double-count the same token. Splitting each line
+   into routing → batch → caching buckets makes double-counting
+   impossible by construction, and a test proves it.
+3. **The LLM extracts, code calculates.** Savings numbers must be
+   auditable. The model's JSON is schema-validated, clamped, and shown
+   for review; if anything is off, the manual form takes over.
+4. **70/30 routing assumption, stated openly.** For lines that don't
+   need frontier quality, 70% of requests are assumed easy enough for
+   the small model. It is an assumption, labelled as one, not a
+   measured fact.
+5. **Email after value, never before.** No login, no email wall. The
+   report is the lead magnet; asking for an email before showing the
+   number would kill completion and trust.
+
+## More docs
+
+ARCHITECTURE.md · BUILD_LOG.md · RETRO.md · TESTS.md ·
+PRICING_SOURCES.md · MODEL_TIERS.md · PROMPTS.md · GTM.md ·
+UNIT_ECONOMICS.md · CUSTOMER_CONVERSATIONS.md · LANDING_COPY.md ·
+METRICS.md
