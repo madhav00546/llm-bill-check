@@ -10,6 +10,8 @@ number traceable to a published provider price.
 
 ## Screenshots and demo
 
+**Demo video:** https://youtu.be/Ie9YyRgexfM
+
 ![Home and plain-English intake](docs/screenshot-home.png)
 
 ![Savings results with lever breakdown](docs/screenshot-results.png)
