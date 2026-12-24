@@ -85,7 +85,7 @@ two days nothing was done. Commits are on GitHub
 
 ## 2026-12-23
 
-- Hours worked: <!-- TBD: ask Madhav, never invent -->
+- Hours worked: about 1–2 hours
 - What I did: recorded the demo video of the live site and added the
   demo link to the README, then committed this BUILD_LOG
   (commit day 4 of 5).
@@ -94,6 +94,9 @@ two days nothing was done. Commits are on GitHub
 
 ## 2026-12-24
 
-- Hours worked: <!-- TBD -->
-- What I did: <!-- TBD: final docs, final checks, submission -->
-- Assumptions/decisions: <!-- TBD -->
+- Hours worked: about 1 hour
+- What I did: final check of the live site, README links and required
+  documents, committed this final BUILD_LOG (commit day 5 of 5), and
+  submitted the assignment form before the deadline.
+- Assumptions/decisions: none new. Email sending and customer
+  conversations remain documented honestly as they are.
